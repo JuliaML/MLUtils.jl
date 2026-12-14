@@ -88,3 +88,38 @@ end
     @test y[:,:,1] == [1 -1 -1; 1 -1 -1]
     @test y[:,:,2] == [2 2 2; 2 2 2]
 end
+
+@testset "batch_packed" begin
+    seqs = [[1, 2], Int[], [3, 4, 5]]
+    packed = @inferred batch_packed(seqs)
+    @test packed == (data = [1, 2, 3, 4, 5], lengths = [2, 0, 3])
+    @test segment_positions(packed.lengths) == [1, 2, 1, 2, 3]
+    @test isempty(segment_positions(Int[]))
+    @test_throws ArgumentError segment_positions([2, -1])
+
+    x = reshape(Float32.(1:12), 2, 2, 3)
+    parts = (view(x, :, :, 1:1), view(x, :, :, 2:3))
+    @test batch_packed(parts) == (data = x, lengths = [1, 2])
+
+    # Shift each document independently, before concatenating tokens.
+    docs = [[1, 2, 3], [4, 5], [6, 7, 8, 9]]
+    samples = [(tokens = (d[1:end-1], d[2:end]), mask = isodd.(d[2:end])) for d in docs]
+    loader = DataLoader(samples; batchsize = 2, collate = batch_packed)
+    a, b = loader
+    @test a.lengths == [2, 1]
+    @test a.data == (tokens = ([1, 2, 4], [2, 3, 5]), mask = [false, true, true])
+    @test b.lengths == [3]
+    @test b.data == samples[3]
+
+    reordered = [(x = [1], y = [2]), (y = [4], x = [3])]
+    @test batch_packed(reordered).data == (x = [1, 3], y = [2, 4])
+
+    @test_throws ArgumentError batch_packed(Vector{Int}[])
+    @test_throws ArgumentError batch_packed([fill(1)])
+    @test_throws DimensionMismatch batch_packed(([1], ones(1, 1)))
+    @test_throws DimensionMismatch batch_packed([([1],), ([2], [3])])
+    @test_throws DimensionMismatch batch_packed([ones(2, 3), ones(3, 2)])
+    @test_throws DimensionMismatch batch_packed([(x = [1],), (y = [2],)])
+    # Equal total lengths can still hide a boundary mismatch.
+    @test_throws DimensionMismatch batch_packed([([1], [2, 3]), ([4, 5], [6])])
+end

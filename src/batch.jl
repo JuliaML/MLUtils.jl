@@ -153,3 +153,75 @@ function batch_sequence(xs; pad = 0)
     padded_seqs = [rpad_constant(x, Lmax, pad, dims=n) for x in xs]
     return batch(padded_seqs)
 end
+
+"""
+    batch_packed(seqs)
+
+Concatenate a nonempty collection of variable-length sequences along their
+last dimension, without padding. Return `(; data, lengths)`, where `lengths[i]`
+is the length of sequence `i`. All other dimensions must agree.
+
+Each observation can also be a tuple or named tuple of sequences. Fields
+are packed separately and must have the same length within an observation.
+For next-token prediction, shift the targets in each sequence before packing.
+
+See also [`batch_sequence`](@ref), [`segment_positions`](@ref) and [`DataLoader`](@ref).
+
+# Examples
+
+```jldoctest
+julia> seqs = [[1, 2, 3], [4, 5]];
+
+julia> first(DataLoader(seqs; batchsize = 2, collate = batch_packed))
+(data = [1, 2, 3, 4, 5], lengths = [3, 2])
+```
+"""
+function batch_packed(seqs)
+    isempty(seqs) && throw(ArgumentError("Cannot pack an empty batch"))
+    # numobs checks that all fields of each observation agree before concatenation.
+    lengths = [numobs(x) for x in seqs]
+    data = _pack_sequences(seqs, first(seqs))
+    return (; data, lengths)
+end
+
+function _pack_sequences(seqs, x::AbstractArray{T,N}) where {T,N}
+    N > 0 || throw(ArgumentError("A sequence needs a length dimension"))
+    all(s -> s isa AbstractArray && ndims(s) == N, seqs) ||
+        throw(DimensionMismatch("Sequences must have the same number of dimensions"))
+    return cat(seqs...; dims = Val(N))
+end
+
+function _pack_sequences(seqs, x::Tuple)
+    all(s -> s isa Tuple && length(s) == length(x), seqs) ||
+        throw(DimensionMismatch("Cannot pack tuples with different lengths"))
+    return ntuple(i -> _pack_sequences([s[i] for s in seqs], x[i]), length(x))
+end
+
+function _pack_sequences(seqs, x::NamedTuple{K}) where K
+    all(s -> s isa NamedTuple && issetequal(keys(s), K), seqs) ||
+        throw(DimensionMismatch("Cannot pack named tuples with different keys"))
+    return NamedTuple{K}(map(k -> _pack_sequences([s[k] for s in seqs], x[k]), K))
+end
+
+"""
+    segment_positions(lengths)
+
+Return the one-based position of each token in a packed batch. Positions
+restart at one for each sequence. Zero-length sequences contribute no positions.
+
+# Examples
+
+```jldoctest
+julia> segment_positions([3, 0, 2])
+5-element Vector{Int64}:
+ 1
+ 2
+ 3
+ 1
+ 2
+```
+"""
+function segment_positions(lengths::AbstractVector{<:Integer})
+    all(>=(0), lengths) || throw(ArgumentError("Segment lengths must be nonnegative"))
+    return Int[i for n in lengths for i in 1:n]
+end

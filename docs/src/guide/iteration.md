@@ -135,8 +135,13 @@ julia> chunk(1:10; size=3)
 ```
 
 Related helpers include [`batchseq`](@ref) and [`batch_sequence`](@ref) for
-padding and batching variable-length sequences. See the
-[API Reference](@ref) for the full list.
+padding and batching variable-length sequences. To skip padding, pass
+[`batch_packed`](@ref) as the `collate` function of a [`DataLoader`](@ref).
+The batch carries the original sequence lengths alongside the concatenated
+data. Use those lengths to restrict attention to each sequence and
+[`segment_positions`](@ref) to restart position indices at each boundary.
+
+See the [API Reference](@ref) for the full list.
 
 ## Where to go next
 

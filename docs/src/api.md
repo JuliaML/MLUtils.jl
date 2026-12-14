@@ -30,6 +30,8 @@ shuffleobs
 ```@docs
 batch
 batch_sequence
+batch_packed
+segment_positions
 batchsize
 batchseq
 BatchView
