@@ -79,6 +79,8 @@ include("batch.jl")
 export batch,
        batchseq,
        batch_sequence,
+       batch_packed,
+       segment_positions,
        unbatch
 
 include("utils.jl")
